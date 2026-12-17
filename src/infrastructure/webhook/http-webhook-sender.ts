@@ -1,10 +1,14 @@
 import { SendResult, WebhookSender } from '../../application/ports/webhook-sender';
 import { TrackingEvent } from '../../domain/tracking-event';
+import { signBody } from './signature';
 
 // Sends the event to the tenant's URL with an HTTP POST
-
 export class HttpWebhookSender implements WebhookSender {
-  constructor(private readonly timeoutMs: number) {}
+  constructor(
+    private readonly timeoutMs: number,
+    // Optional. When present, every request carries an X-Signature
+    private readonly signingSecret?: string,
+  ) {}
 
   async send(url: string, event: TrackingEvent): Promise<SendResult> {
     const body = JSON.stringify({
@@ -15,14 +19,19 @@ export class HttpWebhookSender implements WebhookSender {
       observacion: event.note,
     });
 
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      // Delivery is "at least once", so the receiver can use this id to ignore repeats
+      'X-Event-Id': event.eventId,
+    };
+    if (this.signingSecret) {
+      headers['X-Signature'] = signBody(this.signingSecret, body);
+    }
+
     try {
       const response = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // Delivery is "at least once", so the receiver can use this id to ignore repeats
-          'X-Event-Id': event.eventId,
-        },
+        headers,
         body,
         // Gives up if the receiver takes longer than the timeout
         signal: AbortSignal.timeout(this.timeoutMs),

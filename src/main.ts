@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   });
 
   const worker = new NotificationWorker(
-    new ProcessPendingNotification(unitOfWork, new HttpWebhookSender(config.WEBHOOK_TIMEOUT_MS), clock, {
+    new ProcessPendingNotification(unitOfWork, new HttpWebhookSender(config.WEBHOOK_TIMEOUT_MS, config.WEBHOOK_SIGNING_SECRET), clock, {
       maxAttempts: config.WEBHOOK_MAX_ATTEMPTS,
       baseDelayMs: config.WEBHOOK_BASE_DELAY_MS,
       maxDelayMs: config.WEBHOOK_MAX_DELAY_MS,

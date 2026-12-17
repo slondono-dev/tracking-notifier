@@ -9,6 +9,8 @@ const schema = z.object({
   WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   WEBHOOK_BASE_DELAY_MS: z.coerce.number().int().positive().default(1000),
   WEBHOOK_MAX_DELAY_MS: z.coerce.number().int().positive().default(60000),
+  // secret used to sign webhooks 
+  WEBHOOK_SIGNING_SECRET: z.string().min(16).optional(),
   WORKER_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
 });
 

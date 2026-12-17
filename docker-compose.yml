@@ -25,6 +25,7 @@ services:
       WEBHOOK_BASE_DELAY_MS: ${WEBHOOK_BASE_DELAY_MS:-1000}
       WEBHOOK_MAX_DELAY_MS: ${WEBHOOK_MAX_DELAY_MS:-60000}
       WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:-local-development-signing-secret}
     ports:
       - "3000:3000"
     depends_on:
