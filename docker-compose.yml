@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      # Local development values
+      POSTGRES_USER: ${POSTGRES_USER:-tracking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tracking}
+      POSTGRES_DB: ${POSTGRES_DB:-tracking}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://${POSTGRES_USER:-tracking}:${POSTGRES_PASSWORD:-tracking}@postgres:5432/${POSTGRES_DB:-tracking}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-5000}
+      WEBHOOK_MAX_ATTEMPTS: ${WEBHOOK_MAX_ATTEMPTS:-5}
+      WEBHOOK_BASE_DELAY_MS: ${WEBHOOK_BASE_DELAY_MS:-1000}
+      WEBHOOK_MAX_DELAY_MS: ${WEBHOOK_MAX_DELAY_MS:-60000}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Test webhook receiver: prints what it receives. See webhook-mock/server.js for the paths.
+  webhook-mock:
+    image: node:22-alpine
+    working_dir: /mock
+    volumes:
+      - ./webhook-mock:/mock:ro
+    command: ["node", "server.js"]
+    ports:
+      - "4000:4000"
