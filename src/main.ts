@@ -12,6 +12,7 @@ import { PgUnitOfWork } from './infrastructure/postgres/pg-unit-of-work';
 import { createPool } from './infrastructure/postgres/pool';
 import { HttpWebhookSender } from './infrastructure/webhook/http-webhook-sender';
 import { NotificationWorker } from './infrastructure/worker/notification-worker';
+import { createMetricsReader } from './infrastructure/postgres/metrics';
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
@@ -30,6 +31,8 @@ async function main(): Promise<void> {
     getWebhook: new GetWebhook(unitOfWork),
     listNotifications: new ListNotifications(unitOfWork),
     logger,
+    readMetrics: createMetricsReader(pool),
+    
   });
 
   const worker = new NotificationWorker(

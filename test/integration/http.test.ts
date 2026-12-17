@@ -13,6 +13,7 @@ import { createLogger } from '../../src/infrastructure/logger';
 import { migrate } from '../../src/infrastructure/postgres/migrate';
 import { PgUnitOfWork } from '../../src/infrastructure/postgres/pg-unit-of-work';
 import { createPool } from '../../src/infrastructure/postgres/pool';
+import { createMetricsReader } from '../../src/infrastructure/postgres/metrics';
 
 // E2E in the REAL API TEST
 
@@ -54,6 +55,7 @@ describe('HTTP API', () => {
       getWebhook: new GetWebhook(unitOfWork),
       listNotifications: new ListNotifications(unitOfWork),
       logger: createLogger('silent'),
+      readMetrics: createMetricsReader(pool),
     });
 
     // Port 0 asks the operating system for any free port.
@@ -196,6 +198,17 @@ describe('HTTP API', () => {
     expect(pendingBody.notifications[0]).toMatchObject({ eventId: EVENT_ID, status: 'PENDING', attempts: 0 });
     expect((await failed.json()).notifications).toEqual([]);
     expect((await otherTenant.json()).notifications).toEqual([]);
+  });
+
+    test('exposes how many notifications are in each status', async () => {
+    await call('POST', '/shipments/GUIA-001/events', { tenant: 'tenant-a', body: createdEvent() });
+
+    const response = await call('GET', '/metrics');
+    const text = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(text).toContain('tracking_notifier_notifications{status="PENDING"} 1');
+    expect(text).toContain('tracking_notifier_notifications{status="FAILED"} 0');
   });
 
   test('answers 404 with the standard error format for an unknown route', async () => {

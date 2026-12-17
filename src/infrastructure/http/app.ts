@@ -3,6 +3,7 @@ import { ConfigureWebhook } from '../../application/use-cases/configure-webhook'
 import { GetShipmentHistory } from '../../application/use-cases/get-shipment-history';
 import { GetWebhook } from '../../application/use-cases/get-webhook';
 import { ListNotifications } from '../../application/use-cases/list-notifications';
+
 import { RegisterEvent } from '../../application/use-cases/register-event';
 import { TrackingEvent } from '../../domain/tracking-event';
 import { Logger } from '../logger';
@@ -22,6 +23,7 @@ export interface AppDependencies {
   getWebhook: GetWebhook;
   listNotifications: ListNotifications;
   logger: Logger;
+  readMetrics: () => Promise<string>;
 }
 
 // The tenant always comes from the X-Tenant-Id header
@@ -67,6 +69,10 @@ export function createApp(deps: AppDependencies): Express {
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  app.get('/metrics', async (_req, res) => {
+    res.type('text/plain').send(await deps.readMetrics());
   });
 
   app.post('/shipments/:trackingNumber/events', async (req, res) => {
