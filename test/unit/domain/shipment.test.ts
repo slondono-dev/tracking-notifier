@@ -82,7 +82,6 @@ describe('Shipment', () => {
 
   test('a shipment in CREADA can go directly to ENTREGADA', () => {
     const shipment = shipmentIn("CREADA");
-    
     shipment.applyEvent(eventWith('ENTREGADA', '2026-01-10T20:00:00Z'));
     expect(shipment.currentStatus).toBe('ENTREGADA');
   })
