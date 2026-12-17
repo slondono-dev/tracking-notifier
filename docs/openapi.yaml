@@ -1,0 +1,243 @@
+openapi: 3.0.3
+info:
+  title: tracking-notifier
+  version: 1.0.0
+  description: >
+    Multi-tenant shipment tracking service
+servers:
+  - url: http://localhost:3000
+
+paths:
+  /shipments/{trackingNumber}/events:
+    post:
+      summary: Register a status event for a shipment
+      description: >
+        Idempotent by eventId. Sending the same event again returns 200 and changes nothing.
+        The webhook notification is sent in the background and never delays this response.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/TrackingNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+      responses:
+        '201':
+          description: Event registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '200':
+          description: The event was already registered (duplicate), nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          description: >
+            INVALID_TRANSITION (the shipment is in a final status or the change is not allowed)
+            or EVENT_CONFLICT (same eventId with different data)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /shipments/{trackingNumber}:
+    get:
+      summary: Current status and chronological history of a shipment
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/TrackingNumber'
+      responses:
+        '200':
+          description: Shipment history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trackingNumber:
+                    type: string
+                  currentStatus:
+                    $ref: '#/components/schemas/Status'
+                  events:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+        '404':
+          description: The shipment does not exist for this tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /webhook:
+    put:
+      summary: Set the webhook URL of the tenant
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Webhook'
+      responses:
+        '200':
+          description: Webhook saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '400':
+          $ref: '#/components/responses/Error'
+    get:
+      summary: Get the webhook URL of the tenant
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200':
+          description: Webhook configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Webhook'
+        '404':
+          description: The tenant has no webhook configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /notifications:
+    get:
+      summary: List the webhook notifications of the tenant
+      description: Use status=FAILED to see the notifications that used all their attempts.
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, DELIVERED, FAILED]
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+        '400':
+          $ref: '#/components/responses/Error'
+
+  /health:
+    get:
+      summary: Liveness check
+      responses:
+        '200':
+          description: The service is running
+
+  /metrics:
+    get:
+      summary: Notification counts by status, in Prometheus text format
+      responses:
+        '200':
+          description: Metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+
+components:
+  parameters:
+    TenantId:
+      name: X-Tenant-Id
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    TrackingNumber:
+      name: trackingNumber
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+
+  responses:
+    Error:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Status:
+      type: string
+      enum: [CREADA, EN_RUTA, ENTREGADA, DEVUELTA]
+    Event:
+      type: object
+      required: [eventId, estado, fechaEvento]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        estado:
+          $ref: '#/components/schemas/Status'
+        fechaEvento:
+          type: string
+          format: date-time
+        observacion:
+          type: string
+          maxLength: 500
+    Webhook:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        eventId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, DELIVERED, FAILED]
+        attempts:
+          type: integer
+        nextAttemptAt:
+          type: string
+          format: date-time
+        lastError:
+          type: string
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+            details: {}
