@@ -2,6 +2,7 @@ import { ConfigureWebhook } from './application/use-cases/configure-webhook';
 import { GetShipmentHistory } from './application/use-cases/get-shipment-history';
 import { GetWebhook } from './application/use-cases/get-webhook';
 import { ListNotifications } from './application/use-cases/list-notifications';
+import { ProcessPendingNotification } from './application/use-cases/process-pending-notification';
 import { RegisterEvent } from './application/use-cases/register-event';
 import { loadConfig } from './infrastructure/config';
 import { createApp } from './infrastructure/http/app';
@@ -9,8 +10,9 @@ import { createLogger } from './infrastructure/logger';
 import { migrate } from './infrastructure/postgres/migrate';
 import { PgUnitOfWork } from './infrastructure/postgres/pg-unit-of-work';
 import { createPool } from './infrastructure/postgres/pool';
+import { HttpWebhookSender } from './infrastructure/webhook/http-webhook-sender';
+import { NotificationWorker } from './infrastructure/worker/notification-worker';
 
-// Composition root: the only place where the concrete pieces are created and plugged together.
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const logger = createLogger(config.LOG_LEVEL);
@@ -30,15 +32,28 @@ async function main(): Promise<void> {
     logger,
   });
 
+  const worker = new NotificationWorker(
+    new ProcessPendingNotification(unitOfWork, new HttpWebhookSender(config.WEBHOOK_TIMEOUT_MS), clock, {
+      maxAttempts: config.WEBHOOK_MAX_ATTEMPTS,
+      baseDelayMs: config.WEBHOOK_BASE_DELAY_MS,
+      maxDelayMs: config.WEBHOOK_MAX_DELAY_MS,
+    }),
+    config.WORKER_POLL_INTERVAL_MS,
+    logger,
+  );
+  worker.start();
+
   const server = app.listen(config.PORT, () => {
     logger.info({ port: config.PORT }, 'server started');
   });
 
-  // On shutdown, stop taking requests and close the database connections.
   const shutdown = () => {
     logger.info('shutting down');
     server.close(() => {
-      void pool.end().then(() => process.exit(0));
+      void worker
+        .stop()
+        .then(() => pool.end())
+        .then(() => process.exit(0));
     });
   };
   process.on('SIGTERM', shutdown);
