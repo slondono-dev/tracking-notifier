@@ -15,11 +15,17 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.3",
     "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "eslint": "^10.17.0",
+    "testcontainers": "^12.2.3",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

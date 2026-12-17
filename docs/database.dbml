@@ -1,0 +1,53 @@
+
+
+Table shipment {
+  id_shipment bigserial [pk]
+  tenant_id text [not null]
+  tracking_number text [not null]
+  current_status text [not null]
+  last_event_at timestamptz [not null]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, tracking_number) [unique, name: 'uq_shipment_tenant_tracking']
+  }
+}
+
+Table tracking_event {
+  id_tracking_event bigserial [pk]
+  fk_shipment bigint [not null, ref: > shipment.id_shipment]
+  tenant_id text [not null]
+  event_id uuid [not null]
+  status text [not null]
+  occurred_at timestamptz [not null]
+  note text
+  received_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (tenant_id, event_id) [unique, name: 'uq_tracking_event_tenant_event']
+    (fk_shipment, occurred_at) [name: 'ix_tracking_event_shipment']
+  }
+}
+
+Table webhook {
+  id_webhook bigserial [pk]
+  tenant_id text [not null, unique]
+  url text [not null]
+  updated_at timestamptz [not null, default: `now()`]
+}
+
+Table notification {
+  id_notification bigserial [pk]
+  fk_tracking_event bigint [not null, unique, ref: - tracking_event.id_tracking_event]
+  tenant_id text [not null]
+  status text [not null, note: 'PENDING | DELIVERED | FAILED']
+  attempts int [not null, default: 0]
+  next_attempt_at timestamptz [not null]
+  last_error text
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (status, next_attempt_at) [name: 'ix_notification_due']
+  }
+}
