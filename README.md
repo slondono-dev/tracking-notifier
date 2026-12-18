@@ -17,7 +17,7 @@ Versión en inglés: [README.en.md](README.en.md)
 
 ## Stack
 
-Node.js 22, TypeScript, Express 5, PostgreSQL 16, `pg` con SQL a mano (sin ORM), zod para validar, pino para logs en JSON, vitest y testcontainers para las pruebas.
+Node.js 22, TypeScript, Express 5, PostgreSQL 16, `pg` con SQL a mano (sin ORM), zod para validar, pino para logs en JSON, OpenTelemetry para trazas, vitest y testcontainers para las pruebas.
 
 ## Cómo correrlo
 
@@ -89,9 +89,9 @@ Todas las peticiones, menos `/health` y `/metrics`, necesitan la cabecera `X-Ten
 
 | Método y ruta | Para qué | Respuestas |
 |---|---|---|
-| `POST /shipments/{trackingNumber}/events` | Registrar un evento | 201 nuevo, 200 repetido, 400, 409 |
+| `POST /shipments/{trackingNumber}/events` | Registrar un evento | 201 nuevo, 200 repetido, 400, 409, 413, 415, 422 |
 | `GET /shipments/{trackingNumber}` | Estado actual e historial | 200, 404 |
-| `PUT /webhook` | Guardar la URL del webhook del tenant | 200, 400 |
+| `PUT /webhook` | Guardar la URL del webhook del tenant | 200, 400, 413, 415 |
 | `GET /webhook` | Consultar la URL del webhook del tenant | 200, 404 |
 | `GET /notifications?status=FAILED` | Listar notificaciones, con filtro opcional por estado | 200, 400 |
 | `GET /health` | Saber si el servicio está vivo | 200 |
@@ -103,7 +103,7 @@ Todos los errores tienen la misma forma:
 { "error": { "code": "VALIDATION_ERROR", "message": "The request is not valid", "details": [] } }
 ```
 
-Códigos: `VALIDATION_ERROR`, `INVALID_JSON`, `INVALID_TENANT` (400), `SHIPMENT_NOT_FOUND`, `WEBHOOK_NOT_CONFIGURED`, `NOT_FOUND` (404), `INVALID_TRANSITION`, `EVENT_CONFLICT` (409), `INTERNAL_ERROR` (500).
+Códigos: `VALIDATION_ERROR`, `INVALID_JSON`, `INVALID_TENANT` (400), `SHIPMENT_NOT_FOUND`, `WEBHOOK_NOT_CONFIGURED`, `NOT_FOUND` (404), `INVALID_TRANSITION`, `EVENT_CONFLICT`, `LATE_FINAL_EVENT` (409), `PAYLOAD_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415), `EVENT_IN_FUTURE` (422), `INTERNAL_ERROR` (500).
 
 ## Configuración
 
@@ -120,6 +120,8 @@ Todo se configura con variables de entorno en .env.sample están los ejemplos
 | `WEBHOOK_MAX_DELAY_MS` | 60000 | Tope de la espera |
 | `WORKER_POLL_INTERVAL_MS` | 1000 | Cada cuánto el worker busca notificaciones pendientes |
 | `WEBHOOK_SIGNING_SECRET` | (opcional) | Si se define (16 caracteres o más), los webhooks van firmados con HMAC |
+| `WORKER_CONCURRENCY` | 5 | Cuántos webhooks se envían al mismo tiempo |
+| `TRACING_ENABLED` | false | Si es true, imprime las trazas de OpenTelemetry en la consola |
 
 ## Arquitectura
 
@@ -138,6 +140,7 @@ src/
     postgres/       Pool, migraciones, repositorios, unit of work (transacciones) y métricas
     webhook/        Envío HTTP y firma HMAC
     worker/         Bucle en segundo plano que entrega las notificaciones
+    tracing.ts      OpenTelemetry: una traza por petición HTTP y por cada envío de webhook
   main.ts           Composition root: crea los adaptadores y los conecta con los casos de uso
 migrations/         Esquema SQL
 ```
@@ -171,7 +174,7 @@ Cosas que el enunciado dejó abiertas así que lo decidí
 
 - **Transiciones permitidas.** `CREADA` puede pasar a `EN_RUTA`, `ENTREGADA` o `DEVUELTA`. `EN_RUTA` se puede repetir (pueden existir multiples notificaciones) o pasar a `ENTREGADA` o `DEVUELTA`. Una guía nunca vuelve a ser `CREADA`, y `ENTREGADA` y `DEVUELTA` son finales. Se permite saltar `EN_RUTA` posiblemente existan entregas sin escaneo, que llegan muy rápido, se decide no necesitar obligatorio un en ruta ya que sería un bloqueo para mi `ENTREGADA`
 - **El primer evento crea la guía**, sea cual sea su estado, no importa si el primero es `EN_RUTA` lo crea igual
-- **Eventos desordenados.** Un evento con fecha más vieja que el último se guarda en el historial y se notifica, pero no cambia el estado actual. Si la guía ya está en estado final, se rechaza cualquier evento nuevo. (aquí tengo dilema porque podría ser útil para actualizar el historial)
+- **Eventos desordenados.** Un evento con fecha más vieja que el último se guarda en el historial y se notifica, pero no cambia el estado actual. Si ese evento atrasado es `ENTREGADA` o `DEVUELTA` se rechaza con 409 `LATE_FINAL_EVENT`, porque el historial mostraría la guía moviéndose después de un estado final. Si la guía ya está en estado final, se rechaza cualquier evento nuevo. Un evento con fecha en el futuro (más de 5 minutos) se rechaza con 422 `EVENT_IN_FUTURE`
 - **Mismo `eventId` con datos distintos** responde 409 `EVENT_CONFLICT` en lugar de ignorar la diferencia, interesante para depurar
 - **Cualquier respuesta que no sea del grupo 200, un error de red o un timeout cuentan como un intento fallido**
 - **El tenant se toma tal como viene en el header** Supongo que tenant debe pasar previamente por otro microservicio que se encargue de autenticar con mucha seguridad
@@ -183,7 +186,7 @@ Cosas que el enunciado dejó abiertas así que lo decidí
 - Un secreto de firma por cada tenant en lugar de uno solo para todo el servicio, con rotación, la idea es que cada tenant tenga su propia seguridad, así un tenant vulnerable no se vuelve todo el microservicio vulnerable
 - Un endpoint para reintentar a mano las notificaciones `FAILED` así podría tener un panel de control para visualizar los f allos en tiempo real y revisar logs
 - Paginación en el historial y en la lista de notificaciones, podría usar x50 eventos, la idea sería no sobrecargar la cpu ya que si existieran 1000000 eventos los mostraría todo
-- Trazas y más métricas como latencia de entrega e intentos por entrega, es más, si existen varios `EN_RUTA` podría aprovechar para realizar análisis de reprocesos
+- Más métricas como latencia de entrega e intentos por entrega, es más, si existen varios `EN_RUTA` podría aprovechar para realizar análisis de reprocesos
 - Límite de peticiones por tenant para evitar DDoS y una política de retención para las notificaciones viejas para evitar llenar muy rápido mi bd y hacer por segmentos los respaldos
 - Creé una página web, inspirandome en los colores de Domina, para ejecutar mi propio código y visualizar como funciona mi webhook aplicado a un sitio web común, con más tiempo podría hacer propuestas de diseño para que los usuarios consulten sus guías con facilidad
 

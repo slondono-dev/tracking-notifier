@@ -17,7 +17,7 @@ Spanish Version: [README.md](README.md)
 
 ## Stack
 
-Node.js 22, TypeScript, Express 5, PostgreSQL 16, `pg` with hand-written SQL (no ORM), zod for validation, pino for JSON logs, vitest and testcontainers for testing.
+Node.js 22, TypeScript, Express 5, PostgreSQL 16, `pg` with hand-written SQL (no ORM), zod for validation, pino for JSON logs, OpenTelemetry for tracing, vitest and testcontainers for testing.
 
 ## How to run it
 
@@ -90,9 +90,9 @@ Every request except `/health` and `/metrics` requires the `X-Tenant-Id` header.
 
 | Method and path | Purpose | Responses |
 |---|---|---|
-| `POST /shipments/{trackingNumber}/events` | Register an event | 201 new, 200 duplicate, 400, 409 |
+| `POST /shipments/{trackingNumber}/events` | Register an event | 201 new, 200 duplicate, 400, 409, 413, 415, 422 |
 | `GET /shipments/{trackingNumber}` | Current status and history | 200, 404 |
-| `PUT /webhook` | Save the tenant's webhook URL | 200, 400 |
+| `PUT /webhook` | Save the tenant's webhook URL | 200, 400, 413, 415 |
 | `GET /webhook` | Get the tenant's webhook URL | 200, 404 |
 | `GET /notifications?status=FAILED` | List notifications, with an optional status filter | 200, 400 |
 | `GET /health` | Check whether the service is alive | 200 |
@@ -104,7 +104,7 @@ All errors have the same shape:
 { "error": { "code": "VALIDATION_ERROR", "message": "The request is not valid", "details": [] } }
 ```
 
-Codes: `VALIDATION_ERROR`, `INVALID_JSON`, `INVALID_TENANT` (400), `SHIPMENT_NOT_FOUND`, `WEBHOOK_NOT_CONFIGURED`, `NOT_FOUND` (404), `INVALID_TRANSITION`, `EVENT_CONFLICT` (409), `INTERNAL_ERROR` (500).
+Codes: `VALIDATION_ERROR`, `INVALID_JSON`, `INVALID_TENANT` (400), `SHIPMENT_NOT_FOUND`, `WEBHOOK_NOT_CONFIGURED`, `NOT_FOUND` (404), `INVALID_TRANSITION`, `EVENT_CONFLICT`, `LATE_FINAL_EVENT` (409), `PAYLOAD_TOO_LARGE` (413), `UNSUPPORTED_MEDIA_TYPE` (415), `EVENT_IN_FUTURE` (422), `INTERNAL_ERROR` (500).
 
 ## Configuration
 
@@ -121,6 +121,8 @@ Everything is configured through environment variables; examples are in `.env.sa
 | `WEBHOOK_MAX_DELAY_MS` | 60000 | Maximum wait |
 | `WORKER_POLL_INTERVAL_MS` | 1000 | How often the worker looks for pending notifications |
 | `WEBHOOK_SIGNING_SECRET` | (optional) | If set (16 characters or more), webhooks are signed with HMAC |
+| `WORKER_CONCURRENCY` | 5 | How many webhooks are sent at the same time |
+| `TRACING_ENABLED` | false | If true, prints the OpenTelemetry traces to the console |
 
 ## Architecture
 
@@ -139,6 +141,7 @@ src/
     postgres/       Pool, migrations, repositories, unit of work (transactions) and metrics
     webhook/        HTTP delivery and HMAC signing
     worker/         Background loop that delivers notifications
+    tracing.ts      OpenTelemetry: one trace per HTTP request and per webhook delivery
   main.ts           Composition root: creates the adapters and wires them to the use cases
 migrations/         SQL schema
 ```
@@ -172,7 +175,7 @@ Things the assignment left open, so I decided them:
 
 - **Allowed transitions.** `CREADA` can move to `EN_RUTA`, `ENTREGADA` or `DEVUELTA`. `EN_RUTA` can repeat (there can be multiple notifications) or move to `ENTREGADA` or `DEVUELTA`. A waybill never goes back to `CREADA`, and `ENTREGADA` and `DEVUELTA` are final. Skipping `EN_RUTA` is allowed because there may be deliveries without a scan that happen very quickly; I decided not to require an `EN_RUTA` event, since that would block `ENTREGADA`.
 - **The first event creates the waybill**, whatever its status; even if the first one is `EN_RUTA`, it still creates it.
-- **Out-of-order events.** An event dated earlier than the latest one is stored in the history and notified, but it does not change the current status. If the waybill is already in a final status, any new event is rejected. (This is a trade-off I'm still weighing, because accepting it could be useful to complete the history.)
+- **Out-of-order events.** An event dated earlier than the latest one is stored in the history and notified, but it does not change the current status. If that late event is `ENTREGADA` or `DEVUELTA`, it is rejected with 409 `LATE_FINAL_EVENT`, because the history would show the waybill moving after a final status. If the waybill is already in a final status, any new event is rejected. An event dated in the future (more than 5 minutes) is rejected with 422 `EVENT_IN_FUTURE`.
 - **Same `eventId` with different data** returns 409 `EVENT_CONFLICT` instead of ignoring the difference, which is useful for debugging.
 - **Any non-2xx response, network error or timeout counts as a failed attempt.**
 - **The tenant is taken as-is from the header.** I assume the tenant has already been authenticated securely by another microservice.
@@ -183,7 +186,7 @@ Things the assignment left open, so I decided them:
 - A signing secret per tenant instead of a single one for the whole service, with rotation, so each tenant has its own security and one compromised tenant does not make the whole microservice vulnerable.
 - An endpoint to manually retry `FAILED` notifications, so a control panel could show failures in real time and allow reviewing logs.
 - Pagination for the history and the notification list, for example 50 events per page, to avoid overloading the CPU; with 1,000,000 events it would currently return all of them.
-- Tracing and more metrics such as delivery latency and attempts per delivery; also, when there are several `EN_RUTA` events, they could be used to analyze reprocessing.
+- More metrics such as delivery latency and attempts per delivery; also, when there are several `EN_RUTA` events, they could be used to analyze reprocessing.
 - Per-tenant rate limiting to prevent DDoS, and a retention policy for old notifications so the database doesn't fill up too quickly and backups can be done in segments.
 
 ## AI tools
