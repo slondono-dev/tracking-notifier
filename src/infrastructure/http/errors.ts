@@ -17,8 +17,25 @@ export class HttpError extends Error {
 const STATUS_BY_DOMAIN_CODE: Record<string, number> = {
   INVALID_TRANSITION: 409,
   EVENT_CONFLICT: 409,
+  LATE_FINAL_EVENT: 409,
+  EVENT_IN_FUTURE: 422,
   SHIPMENT_NOT_FOUND: 404,
 };
+
+const CODE_BY_CLIENT_STATUS: Record<number, string> = {
+  413: 'PAYLOAD_TOO_LARGE',
+  415: 'UNSUPPORTED_MEDIA_TYPE',
+};
+
+const MESSAGE_BY_CLIENT_STATUS: Record<number, string> = {
+  413: 'The request body is too large',
+  415: 'The request body encoding is not supported',
+};
+
+function isClientError(error: unknown): error is { status: number } {
+  const status = (error as { status?: unknown } | undefined)?.status;
+  return typeof status === 'number' && status >= 400 && status < 500;
+}
 
 export const notFoundHandler: RequestHandler = (_req, _res, next) => {
   next(new HttpError(404, 'NOT_FOUND', 'Route not found'));
@@ -52,6 +69,10 @@ export function errorHandler(logger: Logger): ErrorRequestHandler {
       status = 400;
       code = 'INVALID_JSON';
       message = 'The request body is not valid JSON';
+    } else if (isClientError(error)) {
+      status = error.status;
+      code = CODE_BY_CLIENT_STATUS[status] ?? 'BAD_REQUEST';
+      message = MESSAGE_BY_CLIENT_STATUS[status] ?? 'The request is not valid';
     }
 
     if (status >= 500) {

@@ -170,6 +170,73 @@ describe('HTTP API', () => {
     expect((await response.json()).error.code).toBe('INVALID_JSON');
   });
 
+  test('answers 413 with the standard error format when the body is too large', async () => {
+    const response = await call('POST', '/shipments/GUIA-001/events', {
+      tenant: 'tenant-a',
+      body: { ...createdEvent(), observacion: 'x'.repeat(200_000) },
+    });
+
+    expect(response.status).toBe(413);
+    expect((await response.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  test('answers 415 when the body uses an unsupported charset', async () => {
+    const response = await fetch(baseUrl + '/shipments/GUIA-001/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=latin9', 'X-Tenant-Id': 'tenant-a' },
+      body: JSON.stringify(createdEvent()),
+    });
+
+    expect(response.status).toBe(415);
+    expect((await response.json()).error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
+  });
+
+  test('answers 400 when the URL is badly encoded', async () => {
+    const response = await call('GET', '/shipments/%E0%A4%A', { tenant: 'tenant-a' });
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('BAD_REQUEST');
+  });
+
+  test('answers 422 when fechaEvento is in the future', async () => {
+    const response = await call('POST', '/shipments/GUIA-001/events', {
+      tenant: 'tenant-a',
+      body: createdEvent({ fechaEvento: '2099-01-01T00:00:00Z' }),
+    });
+
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.code).toBe('EVENT_IN_FUTURE');
+  });
+
+  test('answers 409 when a final status arrives older than the last event', async () => {
+    await call('POST', '/shipments/GUIA-001/events', {
+      tenant: 'tenant-a',
+      body: createdEvent({ estado: 'EN_RUTA', fechaEvento: '2026-01-10T12:00:00Z' }),
+    });
+
+    const response = await call('POST', '/shipments/GUIA-001/events', {
+      tenant: 'tenant-a',
+      body: createdEvent({
+        eventId: '33333333-3333-4333-8333-333333333333',
+        estado: 'ENTREGADA',
+        fechaEvento: '2026-01-10T11:00:00Z',
+      }),
+    });
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe('LATE_FINAL_EVENT');
+  });
+
+  test('the same eventId sent at the same time to several shipments: one 201, the rest 409', async () => {
+    const responses = await Promise.all(
+      ['GUIA-A', 'GUIA-B', 'GUIA-C', 'GUIA-D'].map((trackingNumber) =>
+        call('POST', `/shipments/${trackingNumber}/events`, { tenant: 'tenant-a', body: createdEvent() }),
+      ),
+    );
+
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+  });
+
   test('saves and returns the webhook of each tenant', async () => {
     const saved = await call('PUT', '/webhook', { tenant: 'tenant-a', body: { url: 'https://example.com/hook' } });
     const own = await call('GET', '/webhook', { tenant: 'tenant-a' });
