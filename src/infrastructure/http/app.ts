@@ -1,4 +1,4 @@
-import express, { Express, Request } from 'express';
+import express, { Express, Request, RequestHandler } from 'express';
 import { ConfigureWebhook } from '../../application/use-cases/configure-webhook';
 import { GetShipmentHistory } from '../../application/use-cases/get-shipment-history';
 import { GetWebhook } from '../../application/use-cases/get-webhook';
@@ -24,6 +24,7 @@ export interface AppDependencies {
   listNotifications: ListNotifications;
   logger: Logger;
   readMetrics: () => Promise<string>;
+  tracing?: RequestHandler;
 }
 
 // The tenant always comes from the X-Tenant-Id header
@@ -47,6 +48,9 @@ function toEventResponse(event: TrackingEvent) {
 
 export function createApp(deps: AppDependencies): Express {
   const app = express();
+  if (deps.tracing) {
+    app.use(deps.tracing);
+  }
   app.use(express.json({ limit: '100kb' }));
 
   // One JSON log line per request

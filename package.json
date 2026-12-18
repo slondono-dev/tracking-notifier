@@ -27,6 +27,9 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@opentelemetry/api": "~1.9.1",
+    "@opentelemetry/resources": "^2.12.2",
+    "@opentelemetry/sdk-trace-node": "^2.12.2",
     "express": "^5.3.0",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
