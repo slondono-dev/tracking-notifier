@@ -16,6 +16,8 @@ services:
 
   app:
     build: .
+    # If the process dies docker starts it again
+    restart: unless-stopped
     environment:
       PORT: 3000
       DATABASE_URL: postgres://${POSTGRES_USER:-tracking}:${POSTGRES_PASSWORD:-tracking}@postgres:5432/${POSTGRES_DB:-tracking}
@@ -25,6 +27,7 @@ services:
       WEBHOOK_BASE_DELAY_MS: ${WEBHOOK_BASE_DELAY_MS:-1000}
       WEBHOOK_MAX_DELAY_MS: ${WEBHOOK_MAX_DELAY_MS:-60000}
       WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-1000}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
       WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:-local-development-signing-secret}
     ports:
       - "3000:3000"
