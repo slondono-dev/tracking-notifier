@@ -128,14 +128,33 @@ describe('PostgreSQL adapters', () => {
   test('a notification claimed by one worker is skipped by another', async () => {
     await registerEvent.execute(anEvent());
     const now = new Date();
+    const leaseUntil = new Date(now.getTime() + 60_000);
 
     await unitOfWork.run(async (firstWorker) => {
-      const claimed = await firstWorker.notifications.claimNextDue(now);
+      const claimed = await firstWorker.notifications.claimNextDue(now, leaseUntil);
       expect(claimed).toBeDefined();
 
       // While the first transaction is still open, a second worker finds nothing to take
-      const seenBySecondWorker = await unitOfWork.run((secondWorker) => secondWorker.notifications.claimNextDue(now));
+      const seenBySecondWorker = await unitOfWork.run((secondWorker) =>
+        secondWorker.notifications.claimNextDue(now, leaseUntil),
+      );
       expect(seenBySecondWorker).toBeUndefined();
     });
+  });
+
+  test('a claimed notification stays reserved after the claim is committed', async () => {
+    await registerEvent.execute(anEvent());
+    const now = new Date();
+    const leaseUntil = new Date(now.getTime() + 60_000);
+
+    const claimed = await unitOfWork.run((worker) => worker.notifications.claimNextDue(now, leaseUntil));
+    expect(claimed).toBeDefined();
+
+    // The HTTP call happens after this commit: another worker must still not take it
+    expect(await unitOfWork.run((worker) => worker.notifications.claimNextDue(now, leaseUntil))).toBeUndefined();
+
+    // If the first worker died while sending, the row is due again once the lease is over
+    const afterLease = new Date(leaseUntil.getTime() + 1);
+    expect(await unitOfWork.run((worker) => worker.notifications.claimNextDue(afterLease, afterLease))).toBeDefined();
   });
 });

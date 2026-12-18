@@ -18,8 +18,7 @@ export interface TrackingEventRepository {
 
 export interface NotificationRepository {
   enqueue(tenantId: string, eventId: string, now: Date): Promise<void>;
-  // Takes one PENDING notification whose time has come, lockeddd
-  claimNextDue(now: Date): Promise<Notification | undefined>;
+  claimNextDue(now: Date, leaseUntil: Date): Promise<Notification | undefined>;
   markDelivered(id: number, attempts: number): Promise<void>;
   scheduleRetry(id: number, attempts: number, nextAttemptAt: Date, error: string): Promise<void>;
   markFailed(id: number, attempts: number, error: string): Promise<void>;

@@ -6,7 +6,7 @@ import { FixedClock, InMemoryUnitOfWork } from './in-memory';
 
 async function setup() {
   const db = new InMemoryUnitOfWork();
-  const registerEvent = new RegisterEvent(db, new FixedClock(new Date('2026-01-10T12:00:00Z')));
+  const registerEvent = new RegisterEvent(db, new FixedClock(new Date('2026-01-10T18:00:00Z')));
 
   // Registered out of order on purpose EN_RUTA arrives before CREADA
   await registerEvent.execute({

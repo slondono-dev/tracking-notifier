@@ -12,6 +12,8 @@ const schema = z.object({
   // secret used to sign webhooks 
   WEBHOOK_SIGNING_SECRET: z.string().min(16).optional(),
   WORKER_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
+  // How many webhooks are sent at the same time
+  WORKER_CONCURRENCY: z.coerce.number().int().positive().default(5),
 });
 
 export type Config = z.infer<typeof schema>;

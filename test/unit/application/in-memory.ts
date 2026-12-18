@@ -46,8 +46,13 @@ export class InMemoryUnitOfWork implements UnitOfWork {
           nextAttemptAt: now,
         });
       },
-      claimNextDue: async (now) =>
-        this.notifications.find((n) => n.status === 'PENDING' && n.nextAttemptAt <= now),
+      claimNextDue: async (now, leaseUntil) => {
+        const due = this.notifications.find((n) => n.status === 'PENDING' && n.nextAttemptAt <= now);
+        if (due) {
+          due.nextAttemptAt = leaseUntil;
+        }
+        return due ? { ...due } : undefined;
+      },
       markDelivered: async (id, attempts) => {
         this.update(id, { status: 'DELIVERED', attempts });
       },

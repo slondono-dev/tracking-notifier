@@ -1,26 +1,26 @@
 import { ProcessPendingNotification } from '../../application/use-cases/process-pending-notification';
 import { Logger } from '../logger';
 
-// Background loop that delivers pending notifications
-
+// Background loops that deliver pending notifications
 export class NotificationWorker {
   private running = false;
-  private loop: Promise<void> = Promise.resolve();
+  private loops: Promise<void>[] = [];
 
   constructor(
     private readonly processPendingNotification: ProcessPendingNotification,
     private readonly pollIntervalMs: number,
     private readonly logger: Logger,
+    private readonly concurrency = 1,
   ) {}
 
   start(): void {
     this.running = true;
-    this.loop = this.run();
+    this.loops = Array.from({ length: this.concurrency }, () => this.run());
   }
 
   async stop(): Promise<void> {
     this.running = false;
-    await this.loop;
+    await Promise.all(this.loops);
   }
 
   private async run(): Promise<void> {
@@ -29,7 +29,6 @@ export class NotificationWorker {
       try {
         processed = await this.processPendingNotification.execute();
       } catch (error) {
-        
         this.logger.error({ err: error }, 'notification worker error');
       }
       if (!processed) {

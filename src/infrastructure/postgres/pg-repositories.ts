@@ -1,5 +1,6 @@
 import { PoolClient } from 'pg';
 import { Repositories } from '../../application/ports/unit-of-work';
+import { EventConflictError } from '../../domain/errors';
 import { Notification, NotificationStatus } from '../../domain/notification';
 import { Shipment } from '../../domain/shipment';
 import { ShipmentStatus } from '../../domain/shipment-status';
@@ -54,13 +55,20 @@ export function createPgRepositories(client: PoolClient): Repositories {
       },
 
       async add(event) {
-        await client.query(
-          `INSERT INTO tracking_event (fk_shipment, tenant_id, event_id, status, occurred_at, note)
-           SELECT id_shipment, $1, $2, $4, $5, $6
-             FROM shipment
-            WHERE tenant_id = $1 AND tracking_number = $3`,
-          [event.tenantId, event.eventId, event.trackingNumber, event.status, event.occurredAt, event.note ?? null],
-        );
+        try {
+          await client.query(
+            `INSERT INTO tracking_event (fk_shipment, tenant_id, event_id, status, occurred_at, note)
+             SELECT id_shipment, $1, $2, $4, $5, $6
+               FROM shipment
+              WHERE tenant_id = $1 AND tracking_number = $3`,
+            [event.tenantId, event.eventId, event.trackingNumber, event.status, event.occurredAt, event.note ?? null],
+          );
+        } catch (error) {
+          if (isUniqueViolation(error, 'uq_tracking_event_tenant_event')) {
+            throw new EventConflictError(event.eventId);
+          }
+          throw error;
+        }
       },
 
       async listByShipment(tenantId, trackingNumber) {
@@ -87,17 +95,30 @@ export function createPgRepositories(client: PoolClient): Repositories {
         );
       },
 
-      async claimNextDue(now) {
-  
+      async claimNextDue(now, leaseUntil) {
+        // 1 pick the oldest due row that no other worker has locked
+        // 2 move its next_attempt_at to leaseUntil: after the commit it is no longer "due",
+        //   so the HTTP call can happen outside the transaction without another worker taking it.
+        //   If the process dies while sending, the row becomes due again when the lease ends
         const result = await client.query(
-          `SELECT n.id_notification, n.tenant_id, e.event_id, n.status, n.attempts, n.next_attempt_at, n.last_error
-             FROM notification n
-             JOIN tracking_event e ON e.id_tracking_event = n.fk_tracking_event
-            WHERE n.status = 'PENDING' AND n.next_attempt_at <= $1
-            ORDER BY n.next_attempt_at, n.id_notification
-            LIMIT 1
-            FOR UPDATE OF n SKIP LOCKED`,
-          [now],
+          `WITH next AS (
+             SELECT id_notification
+               FROM notification
+              WHERE status = 'PENDING' AND next_attempt_at <= $1
+              ORDER BY next_attempt_at, id_notification
+              LIMIT 1
+              FOR UPDATE SKIP LOCKED
+           ), claimed AS (
+             UPDATE notification n
+                SET next_attempt_at = $2, updated_at = now()
+               FROM next
+              WHERE n.id_notification = next.id_notification
+             RETURNING n.*
+           )
+           SELECT c.id_notification, c.tenant_id, e.event_id, c.status, c.attempts, c.next_attempt_at, c.last_error
+             FROM claimed c
+             JOIN tracking_event e ON e.id_tracking_event = c.fk_tracking_event`,
+          [now, leaseUntil],
         );
         return result.rows[0] ? toNotification(result.rows[0]) : undefined;
       },
@@ -158,6 +179,12 @@ export function createPgRepositories(client: PoolClient): Repositories {
       },
     },
   };
+}
+
+// 23505 is the PostgreSQL code for "duplicate key value violates unique constraint"
+function isUniqueViolation(error: unknown, constraint: string): boolean {
+  const pgError = error as { code?: string; constraint?: string };
+  return pgError?.code === '23505' && pgError.constraint === constraint;
 }
 
 // The functions below translate a database row of snake_case to camelCase

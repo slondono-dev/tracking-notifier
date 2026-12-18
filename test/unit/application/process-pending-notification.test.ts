@@ -91,6 +91,38 @@ describe('ProcessPendingNotification', () => {
     expect(db.notifications[0]).toMatchObject({ status: 'DELIVERED', attempts: 2 });
   });
 
+  test('while one webhook is still answering, another notification can be sent', async () => {
+    await new RegisterEvent(db, clock).execute({
+      eventId: '22222222-2222-4222-8222-222222222222',
+      tenantId: 'tenant-a',
+      trackingNumber: 'GUIA-002',
+      status: 'CREADA',
+      occurredAt: new Date('2026-01-10T10:00:00Z'),
+    });
+    // The first call hangs until the test releases it, like a slow client
+    let releaseFirstCall: () => void = () => {};
+    const slowSender = new FakeWebhookSender();
+    const originalSend = slowSender.send.bind(slowSender);
+    let started = 0;
+    slowSender.send = async (url, event) => {
+      started++;
+      if (started === 1) {
+        await new Promise<void>((resolve) => (releaseFirstCall = resolve));
+      }
+      return originalSend(url, event);
+    };
+    const processor = new ProcessPendingNotification(db, slowSender, clock, RETRY_POLICY);
+
+    const first = processor.execute();
+    await new Promise((resolve) => setImmediate(resolve));
+    await processor.execute();
+
+    expect(slowSender.calls.map((call) => call.event.trackingNumber)).toEqual(['GUIA-002']);
+    releaseFirstCall();
+    await first;
+    expect(db.notifications.map((n) => n.status)).toEqual(['DELIVERED', 'DELIVERED']);
+  });
+
   test('a tenant without webhook counts as a failed attempt', async () => {
     db.webhookUrls.clear();
 
