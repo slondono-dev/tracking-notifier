@@ -14,6 +14,10 @@ const schema = z.object({
   WORKER_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
   // How many webhooks are sent at the same time
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(5),
+  TRACING_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 export type Config = z.infer<typeof schema>;

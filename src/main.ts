@@ -18,7 +18,7 @@ import { startTracing, TracedWebhookSender, tracingMiddleware } from './infrastr
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
   const logger = createLogger(config.LOG_LEVEL);
-  const stopTracing = startTracing();
+  const stopTracing = config.TRACING_ENABLED ? startTracing() : async () => {};
 
   const pool = createPool(config.DATABASE_URL, logger);
   await migrate(pool, 'migrations');
