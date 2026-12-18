@@ -192,4 +192,4 @@ Cosas que el enunciado dejó abiertas así que lo decidí
 
 ## Herramientas de IA
 
-Usé github copilot durante toda la prueba como asistente de programación para completar código y sugerir sintaxis. Me ayudó a entender, escribir y explicar el código y a poder traducir todo al inglés, también me apoyé de google translator, aún me cuestan algunas palabras (soy fiel creyente de que es necesario manejar todo en inglés para poder escalarlo y poder permitir trabajo colaborativo sin importar el país). 
+Usé github copilot y claude durante toda la prueba como asistente de programación para completar, escribir código y sugerir sintaxis. Me ayudó a entender, escribir y explicar el código y a poder traducir todo al inglés, también me apoyé de google translator, aún me cuestan algunas palabras (soy fiel creyente de que es necesario manejar todo en inglés para poder escalarlo y poder permitir trabajo colaborativo sin importar el país). 
