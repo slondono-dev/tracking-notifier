@@ -40,8 +40,19 @@ paths:
           $ref: '#/components/responses/Error'
         '409':
           description: >
-            INVALID_TRANSITION (the shipment is in a final status or the change is not allowed)
-            or EVENT_CONFLICT (same eventId with different data)
+            INVALID_TRANSITION (the shipment is in a final status or the change is not allowed),
+            EVENT_CONFLICT (same eventId with different data)
+            or LATE_FINAL_EVENT (ENTREGADA or DEVUELTA older than the last event of the shipment)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: EVENT_IN_FUTURE (fechaEvento is later than now, beyond a 5 minute tolerance)
           content:
             application/json:
               schema:
@@ -96,6 +107,10 @@ paths:
                 $ref: '#/components/schemas/Webhook'
         '400':
           $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
     get:
       summary: Get the webhook URL of the tenant
       parameters:
@@ -179,6 +194,18 @@ components:
   responses:
     Error:
       description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: PAYLOAD_TOO_LARGE (the body is larger than 100 KB)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMediaType:
+      description: UNSUPPORTED_MEDIA_TYPE (the body charset or content encoding is not supported)
       content:
         application/json:
           schema:
