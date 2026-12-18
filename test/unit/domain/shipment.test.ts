@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { InvalidTransitionError } from '../../../src/domain/errors';
+import { InvalidTransitionError, LateFinalEventError } from '../../../src/domain/errors';
 import { Shipment } from '../../../src/domain/shipment';
 import { ShipmentStatus } from '../../../src/domain/shipment-status';
 import { TrackingEvent } from '../../../src/domain/tracking-event';
@@ -53,6 +53,14 @@ describe('Shipment', () => {
 
     shipment.applyEvent(eventWith('CREADA', '2026-01-09T10:00:00Z'));
 
+    expect(shipment.currentStatus).toBe('EN_RUTA');
+    expect(shipment.lastEventAt).toEqual(new Date('2026-01-10T10:00:00Z'));
+  });
+
+  test.each(['ENTREGADA', 'DEVUELTA'] as const)('a late %s event is rejected and changes nothing', (finalStatus) => {
+    const shipment = shipmentIn('EN_RUTA');
+
+    expect(() => shipment.applyEvent(eventWith(finalStatus, '2026-01-09T10:00:00Z'))).toThrow(LateFinalEventError);
     expect(shipment.currentStatus).toBe('EN_RUTA');
     expect(shipment.lastEventAt).toEqual(new Date('2026-01-10T10:00:00Z'));
   });

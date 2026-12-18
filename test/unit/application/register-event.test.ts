@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { RegisterEvent } from '../../../src/application/use-cases/register-event';
-import { EventConflictError, InvalidTransitionError } from '../../../src/domain/errors';
+import { EventConflictError, EventInFutureError, InvalidTransitionError, LateFinalEventError } from '../../../src/domain/errors';
 import { TrackingEvent } from '../../../src/domain/tracking-event';
 import { FixedClock, InMemoryUnitOfWork } from './in-memory';
 
-const NOW = new Date('2026-01-10T12:00:00Z');
+const NOW = new Date('2026-01-10T18:00:00Z');
 
 function anEvent(overrides: Partial<TrackingEvent> = {}): TrackingEvent {
   return {
@@ -82,6 +82,36 @@ describe('RegisterEvent', () => {
     expect(db.shipments[0].currentStatus).toBe('EN_RUTA');
     expect(db.events).toHaveLength(2);
     expect(db.notifications).toHaveLength(2);
+  });
+
+  test('a late ENTREGADA is rejected, so the history never shows a change after a final status', async () => {
+    await registerEvent.execute(anEvent({ status: 'EN_RUTA', occurredAt: new Date('2026-01-10T12:00:00Z') }));
+
+    const lateDelivered = anEvent({
+      eventId: '22222222-2222-4222-8222-222222222222',
+      status: 'ENTREGADA',
+      occurredAt: new Date('2026-01-10T11:00:00Z'),
+    });
+
+    await expect(registerEvent.execute(lateDelivered)).rejects.toThrow(LateFinalEventError);
+    expect(db.events).toHaveLength(1);
+    expect(db.notifications).toHaveLength(1);
+  });
+
+  test('an event dated in the future is rejected and nothing is saved', async () => {
+    const fromTheFuture = anEvent({ occurredAt: new Date(NOW.getTime() + 6 * 60 * 1000) });
+
+    await expect(registerEvent.execute(fromTheFuture)).rejects.toThrow(EventInFutureError);
+    expect(db.shipments).toHaveLength(0);
+    expect(db.events).toHaveLength(0);
+  });
+
+  test('a few minutes ahead is tolerated (clocks of different servers)', async () => {
+    const slightlyAhead = anEvent({ occurredAt: new Date(NOW.getTime() + 4 * 60 * 1000) });
+
+    const result = await registerEvent.execute(slightlyAhead);
+
+    expect(result.duplicate).toBe(false);
   });
 
   test('the same eventId from two tenants are two different events', async () => {

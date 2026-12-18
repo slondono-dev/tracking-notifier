@@ -1,6 +1,6 @@
 import { EventConflictError } from '../../domain/errors';
 import { Shipment } from '../../domain/shipment';
-import { isSameEvent, TrackingEvent } from '../../domain/tracking-event';
+import { assertNotInFuture, isSameEvent, TrackingEvent } from '../../domain/tracking-event';
 import { Clock } from '../ports/clock';
 import { UnitOfWork } from '../ports/unit-of-work';
 
@@ -29,7 +29,10 @@ export class RegisterEvent {
         return { event: existing, duplicate: true };
       }
 
-      // 3 The domain decides, applyEvent is the hearth of the project, and throws if the transition is not allowed
+      // 3 A date in the future is rejected before touching the shipment
+      assertNotInFuture(event, this.clock.now());
+
+      // 4 The domain decides, applyEvent is the heart of the project, and throws if the transition is not allowed
       if (shipment) {
         shipment.applyEvent(event);
         await repos.shipments.save(shipment);
@@ -37,7 +40,7 @@ export class RegisterEvent {
         await repos.shipments.save(Shipment.startWith(event));
       }
 
-      // 4 Save the event and  in the same transaction the notification we must
+      // 5 Save the event and  in the same transaction the notification we must
       await repos.events.add(event);
       await repos.notifications.enqueue(event.tenantId, event.eventId, this.clock.now());
 

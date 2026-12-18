@@ -1,4 +1,4 @@
-import { InvalidTransitionError } from './errors';
+import { InvalidTransitionError, LateFinalEventError } from './errors';
 import { canTransition, isFinalStatus, ShipmentStatus } from './shipment-status';
 import { TrackingEvent } from './tracking-event';
 
@@ -23,8 +23,13 @@ export class Shipment {
       throw new InvalidTransitionError(this.currentStatus, event.status);
     }
 
-    // Rule 2 an event older than the last one arrived late
+    // Rule 2 an event older than the last one arrived late: it goes to the history
+    // but does not change the status. A late FINAL event is rejected, because the
+    // history would show the shipment moving after ENTREGADA or DEVUELTA
     if (event.occurredAt < this.lastEventAt) {
+      if (isFinalStatus(event.status)) {
+        throw new LateFinalEventError(event.status);
+      }
       return;
     }
 

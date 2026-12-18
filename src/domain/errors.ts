@@ -18,6 +18,24 @@ export class InvalidTransitionError extends DomainError {
   }
 }
 
+// A final status (ENTREGADA or DEVUELTA) that arrives with a date older than the last event:
+// accepting it would leave a history where the shipment keeps moving after being final
+export class LateFinalEventError extends DomainError {
+  constructor(status: string) {
+    super(
+      "LATE_FINAL_EVENT",
+      `A ${status} event cannot be older than the last event of the shipment`,
+    );
+  }
+}
+
+// fechaEvento later than now (plus a small tolerance for clock differences)
+export class EventInFutureError extends DomainError {
+  constructor() {
+    super("EVENT_IN_FUTURE", "fechaEvento cannot be in the future");
+  }
+}
+
 export class EventConflictError extends DomainError {
   constructor(eventId: string) {
     super(
