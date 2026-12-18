@@ -94,4 +94,18 @@ describe('Shipment', () => {
     expect(shipment.currentStatus).toBe('ENTREGADA');
   })
 
+
+  test ('a shipment only be change to CANCELADA if it was CREADA', () =>{
+    const shipment = shipmentIn("CREADA");
+    shipment.applyEvent(eventWith('CANCELADA', '2026-01-10T15:00:00Z'));
+    expect(shipment.currentStatus).toBe('CANCELADA');
+  })
+
+
+  test('a shipment can´t be CANCELADA when status is different to CREADA', () => {
+    const shipment = shipmentIn("EN_RUTA");
+    expect(() => shipment.applyEvent(eventWith('CANCELADA', '2026-01-10T15:00:00Z'))).toThrow(InvalidTransitionError);
+    expect(shipment.currentStatus).toBe('EN_RUTA');
+  })
+
 });

@@ -284,4 +284,23 @@ describe('HTTP API', () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
   });
+
+
+   test('answers 409 when status is CANCELADA but the first status is EN_RUTA ', async () => {
+    await call('POST', '/shipments/GUIA-001/events', {
+      tenant: 'tenant-a',
+      body: createdEvent({ estado: 'EN_RUTA' }),
+    });
+
+    const response = await call('POST', '/shipments/GUIA-001/events', {
+      tenant: 'tenant-a',
+      body: { eventId: OTHER_EVENT_ID, estado: 'CANCELADA', fechaEvento: '2026-01-11T10:00:00Z' },
+    });
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe('INVALID_TRANSITION');
+  });
+
+
 });
+
